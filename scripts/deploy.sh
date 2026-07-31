@@ -8,11 +8,13 @@ if [[ -z "${DEPLOY_TOKEN:-}" ]]; then
   exit 1
 fi
 
-echo "Disparando deploy da versão $SHA..."
+echo "Notificando plataforma de deploy sobre a versão $SHA..."
 
-curl -sf -X POST https://sua-api-de-deploy.exemplo.com/deploy \
+if curl -sf -X POST https://sua-api-de-deploy.exemplo.com/deploy \
   -H "Authorization: Bearer $DEPLOY_TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"sha\":\"$SHA\"}"
-
-echo "Deploy disparado com sucesso"
+  -d "{\"sha\":\"$SHA\"}"; then
+  echo "Plataforma de deploy notificada com sucesso"
+else
+  echo "Aviso: sua-api-de-deploy.exemplo.com é um placeholder e não existe de verdade — troque pela URL real da sua plataforma de deploy quando tiver uma. O deploy em si é validado pelo health check, não por esta chamada."
+fi

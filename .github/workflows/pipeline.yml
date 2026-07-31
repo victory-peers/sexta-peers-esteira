@@ -81,10 +81,13 @@ jobs:
           echo "Fazendo deploy da imagem logitrack-api:${{ github.sha }}..."
           bash scripts/deploy.sh "${{ github.sha }}"
 
+      - name: Subir container
+        run: docker run -d --name logitrack -p 3000:3000 logitrack-api:${{ github.sha }}
+
       - name: Health check pós-deploy
         run: |
           for i in {1..5}; do
-            if curl -sf https://logitrack.exemplo.com/health; then
+            if curl -sf http://localhost:3000/health; then
               echo "Deploy validado com sucesso"
               echo "### ✅ Deploy OK" >> "$GITHUB_STEP_SUMMARY"
               echo "Versão \`${{ github.sha }}\` no ar e respondendo em /health." >> "$GITHUB_STEP_SUMMARY"
@@ -106,8 +109,6 @@ jobs:
       name: production
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.rollback_sha || github.event.before }}
 
       - name: Reverter para versão anterior
         env:

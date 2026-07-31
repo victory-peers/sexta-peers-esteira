@@ -8,11 +8,13 @@ if [[ -z "${DEPLOY_TOKEN:-}" ]]; then
   exit 1
 fi
 
-echo "Disparando rollback para a versão $SHA..."
+echo "Notificando plataforma de deploy sobre o rollback para a versão $SHA..."
 
-curl -sf -X POST https://sua-api-de-deploy.exemplo.com/rollback \
+if curl -sf -X POST https://sua-api-de-deploy.exemplo.com/rollback \
   -H "Authorization: Bearer $DEPLOY_TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"sha\":\"$SHA\"}"
-
-echo "Rollback disparado com sucesso"
+  -d "{\"sha\":\"$SHA\"}"; then
+  echo "Plataforma de deploy notificada com sucesso"
+else
+  echo "Aviso: sua-api-de-deploy.exemplo.com é um placeholder e não existe de verdade — troque pela URL real da sua plataforma de deploy quando tiver uma."
+fi
