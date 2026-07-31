@@ -1,5 +1,7 @@
 # LogiTrack API
 
+[![LogiTrack Pipeline](https://github.com/victory-peers/sexta-peers-esteira/actions/workflows/pipeline.yml/badge.svg)](https://github.com/victory-peers/sexta-peers-esteira/actions/workflows/pipeline.yml)
+
 API de monitoramento de esteiras de um centro de distribuição fictício —
 material do **Hackathon 2 (Sessão 02 · CI/CD e Cultura DevOps)** do
 DevTalks 2026, Peers Engenharia de Software.

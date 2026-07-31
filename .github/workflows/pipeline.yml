@@ -3,14 +3,20 @@ name: LogiTrack Pipeline
 on:
   push:
     branches:
-      - '**'
+      - main
+    paths:
+      - 'app/**'
+      - '.github/workflows/pipeline.yml'
   workflow_dispatch:
-
-env:
-  DEPLOY_TOKEN: "sk_live_fake_2f9a8b7c6d5e4f3a2b1c"
+    inputs:
+      rollback_sha:
+        description: 'SHA do commit para reverter (deixe vazio para deploy normal)'
+        required: false
+        default: ''
 
 jobs:
-  build:
+  test:
+    if: github.event.inputs.rollback_sha == ''
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -21,21 +27,101 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
 
       - name: Instalar dependências
-        run: npm install
+        run: npm ci
 
       - name: Rodar testes
-        run: echo "Tests skipped for now"
+        run: npm test
+
+  build:
+    if: github.event.inputs.rollback_sha == ''
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Build da imagem Docker
-        run: echo "Building docker image..."
+        run: docker build -t logitrack-api:${{ github.sha }} .
+
+      - name: Salvar imagem como artifact
+        run: docker save logitrack-api:${{ github.sha }} -o /tmp/logitrack-api.tar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docker-image
+          path: /tmp/logitrack-api.tar
 
   deploy:
-    needs: build
+    needs: [test, build]
+    if: always() && github.event.inputs.rollback_sha == '' && needs.build.result == 'success'
     runs-on: ubuntu-latest
+    environment:
+      name: production
     steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+          path: /tmp
+
+      - name: Carregar imagem
+        run: docker load -i /tmp/logitrack-api.tar
+
       - name: Deploy para produção
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
         run: |
-          echo "Deploying straight to production with token $DEPLOY_TOKEN"
-          echo "Deploy concluído!"
+          echo "Fazendo deploy da imagem logitrack-api:${{ github.sha }}..."
+          bash scripts/deploy.sh "${{ github.sha }}"
+
+      - name: Health check pós-deploy
+        run: |
+          for i in {1..5}; do
+            if curl -sf https://logitrack.exemplo.com/health; then
+              echo "Deploy validado com sucesso"
+              echo "### ✅ Deploy OK" >> "$GITHUB_STEP_SUMMARY"
+              echo "Versão \`${{ github.sha }}\` no ar e respondendo em /health." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Tentativa $i falhou, aguardando..."
+            sleep 10
+          done
+          echo "Health check falhou — iniciando rollback"
+          echo "### ❌ Deploy falhou no health check" >> "$GITHUB_STEP_SUMMARY"
+          echo "Versão \`${{ github.sha }}\` não respondeu em /health após 5 tentativas. Rollback automático foi disparado." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+  rollback:
+    needs: deploy
+    if: always() && (needs.deploy.result == 'failure' || github.event.inputs.rollback_sha != '')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.rollback_sha || github.event.before }}
+
+      - name: Reverter para versão anterior
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: bash scripts/rollback.sh "${{ github.event.inputs.rollback_sha || github.event.before }}"
+
+      - name: Resumo do rollback
+        if: always()
+        run: |
+          TARGET="${{ github.event.inputs.rollback_sha || github.event.before }}"
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "### ⏮️ Rollback OK" >> "$GITHUB_STEP_SUMMARY"
+            echo "Versão \`$TARGET\` reimplantada com sucesso." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### ❌ Rollback falhou" >> "$GITHUB_STEP_SUMMARY"
+            echo "Tentativa de reverter para \`$TARGET\` não completou — intervenção manual necessária." >> "$GITHUB_STEP_SUMMARY"
+          fi
